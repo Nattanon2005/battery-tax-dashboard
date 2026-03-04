@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="th" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Battery Tax Dashboard | CS TRU Edition</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Sarabun:wght@300;400;600&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: { extend: { colors: { primary: '#6366f1', secondary: '#a855f7' } } }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', 'Sarabun', sans-serif; transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+        }
+        .dark .glass-card {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .active-tab { 
+            background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%) !important; 
+            color: white !important; 
+            border: none !important;
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
+        }
+        .fade-in { animation: fadeIn 0.8s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        .btn-icon { @apply p-2.5 glass-card rounded-2xl hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-sm; }
+    </style>
+</head>
+<body class="bg-[#f1f5f9] dark:bg-[#020617] text-slate-800 dark:text-slate-200 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto">
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center mb-10 gap-6 fade-in">
+            <div class="space-y-1">
+                <h1 class="text-3xl font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500">
+                    Battery Tax Dashboard
+                </h1>
+                <div class="flex flex-col gap-1">
+                    <div class="flex items-center gap-2">
+                        <span id="status-dot" class="h-2 w-2 rounded-full bg-orange-400 animate-pulse"></span>
+                        <span id="status-text" class="text-[10px] tracking-widest text-slate-400 font-bold uppercase">เริ่มต้นระบบ...</span>
+                    </div>
+                    <p id="status-reason" class="text-[10px] text-slate-500 dark:text-slate-400 font-medium italic"></p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-2">
+                <button onclick="reconnectAPI()" id="reconnect-btn" class="btn-icon group">
+                    <svg id="refresh-icon" class="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                    <span class="text-[10px] font-black hidden md:block uppercase">Reconnect</span>
+                </button>
+                <button onclick="toggleDarkMode()" class="btn-icon text-lg">🌓</button>
+                <button onclick="exportCSV()" class="px-6 py-2.5 bg-indigo-600 text-white rounded-2xl text-[10px] font-black hover:bg-indigo-700 transition shadow-xl shadow-indigo-500/20">EXPORT CSV</button>
+            </div>
+        </header>
+
+        <div id="category-stats" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 fade-in" style="animation-delay: 0.1s;"></div>
+
+        <div class="glass-card p-6 rounded-[2.5rem] mb-8 fade-in shadow-sm" style="animation-delay: 0.2s;">
+            <div class="space-y-6">
+                <div>
+                    <h2 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 px-2">ช่วงเวลาปีงบประมาณ</h2>
+                    <div id="month-tabs" class="flex flex-wrap gap-2"></div>
+                </div>
+                <div class="h-px bg-slate-100 dark:bg-slate-800 w-full"></div>
+                <div>
+                    <h2 class="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4 px-2">หมวดหมู่ผลิตภัณฑ์</h2>
+                    <div id="category-tabs" class="flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-card p-8 rounded-[3rem] mb-8 fade-in shadow-2xl shadow-indigo-500/5 border-none" style="animation-delay: 0.3s;">
+            <div class="h-[320px]">
+                <canvas id="mainChart"></canvas>
+            </div>
+        </div>
+
+        <div class="glass-card rounded-[2.5rem] overflow-hidden fade-in shadow-xl border-none" style="animation-delay: 0.4s;">
+            <div class="p-6 border-b border-slate-50 dark:border-slate-800 bg-white/20">
+                <input type="text" id="searchInput" oninput="handleFilter()" placeholder="ค้นหาชื่อผลิตภัณฑ์..." class="w-full px-6 py-3 bg-slate-100/50 dark:bg-slate-800/50 border-none rounded-[1.2rem] text-sm focus:ring-2 focus:ring-indigo-500 transition outline-none">
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead class="text-[10px] uppercase text-slate-400 font-black tracking-widest bg-slate-50/50 dark:bg-slate-800/20">
+                        <tr>
+                            <th class="px-8 py-5 text-indigo-500">เดือน</th>
+                            <th class="px-8 py-5">กลุ่มสินค้า</th>
+                            <th class="px-8 py-5">รายละเอียด</th>
+                            <th class="px-8 py-5 text-right">จำนวนภาษี (บาท)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body" class="text-sm divide-y divide-slate-50 dark:divide-slate-800/50"></tbody>
+                </table>
+            </div>
+            <div class="p-6 flex justify-between items-center bg-white/10">
+                <span id="page-info" class="text-[10px] font-black text-slate-400 uppercase tracking-widest"></span>
+                <div class="flex gap-2">
+                    <button onclick="changePage(-1)" class="w-10 h-10 flex items-center justify-center rounded-xl glass-card hover:bg-white transition">←</button>
+                    <button onclick="changePage(1)" class="w-10 h-10 flex items-center justify-center rounded-xl glass-card hover:bg-white transition">→</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIG & FALLBACK DATA ---
+        // ใช้ชื่อฟิลด์ TAX_NETTAX_AMT ตามข้อมูลจริงจาก API
+        const fallbackData = [
+            { _id: 1, BUDGET_MONT: "ตุลาคม", PRODUCT_NAM: "แบตเตอรี่", TAX_NETTAX_AMT: 25095811.84 },
+            { _id: 2, BUDGET_MONT: "ตุลาคม", PRODUCT_NAM: "วัตถุดิบหรือส่วนประกอบเพื่อการส่งออก", TAX_NETTAX_AMT: 1247.25 },
+            { _id: 3, BUDGET_MONT: "ตุลาคม", PRODUCT_NAM: "วัตถุดิบในการผลิตส่งออกนอกราชอาณาจักร", TAX_NETTAX_AMT: 20799.60 },
+            { _id: 5, BUDGET_MONT: "พฤศจิกายน", PRODUCT_NAM: "แบตเตอรี่", TAX_NETTAX_AMT: 27282237.93 },
+            { _id: 12, BUDGET_MONT: "กุมภาพันธ์", PRODUCT_NAM: "แบตเตอรี่", TAX_NETTAX_AMT: 219839124.57 },
+            { _id: 20, BUDGET_MONT: "มิถุนายน", PRODUCT_NAM: "แบตเตอรี่", TAX_NETTAX_AMT: 203512430.36 }
+        ];
+
+        let rawData = [...fallbackData];
+        let filteredData = [];
+        let currentPage = 1, rowsPerPage = 5;
+        let selectedMonth = "ทั้งหมด", selectedCategory = "ทั้งหมด", myChart;
+
+        function getCategory(name) {
+            if (name === "แบตเตอรี่") return { label: "หลัก (CORE)", color: "text-blue-500 bg-blue-500/10" };
+            if (name.includes("วัตถุดิบ") || name.includes("ส่งออก")) return { label: "ส่งออก (EXPORT)", color: "text-emerald-500 bg-emerald-500/10" };
+            return { label: "พิเศษ (SPECIAL)", color: "text-purple-500 bg-purple-500/10" };
+        }
+
+        // --- 2. RENDER COMPONENTS ---
+        function renderFilters() {
+            const months = ["ทั้งหมด", ...new Set(rawData.map(i => i.BUDGET_MONT))];
+            document.getElementById('month-tabs').innerHTML = months.map(m => `
+                <button onclick="selectedMonth='${m}';handleFilter();renderFilters()" class="px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all ${selectedMonth === m ? 'active-tab' : 'glass-card hover:bg-white'}">${m}</button>
+            `).join('');
+
+            const cats = ["ทั้งหมด", "CORE", "EXPORT", "SPECIAL"];
+            document.getElementById('category-tabs').innerHTML = cats.map(c => `
+                <button onclick="selectedCategory='${c}';handleFilter();renderFilters()" class="px-4 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-bold transition-all ${selectedCategory === c ? 'active-tab' : 'glass-card hover:bg-white'}">${c}</button>
+            `).join('');
+        }
+
+        function renderStats() {
+            const sum = (cat) => rawData.filter(i => cat === 'ทั้งหมด' || getCategory(i.PRODUCT_NAM).label.includes(cat))
+                                       .reduce((s, i) => s + parseFloat(i.TAX_NETTAX_AMT || 0), 0);
+            
+            const statsData = [
+                { label: 'ยอดแบตเตอรี่หลัก', val: sum('CORE'), color: 'border-b-blue-500' },
+                { label: 'ยอดวัตถุดิบส่งออก', val: sum('EXPORT'), color: 'border-b-emerald-500' },
+                { label: 'ยอดสินค้าพิเศษ', val: sum('SPECIAL'), color: 'border-b-purple-500' }
+            ];
+
+            document.getElementById('category-stats').innerHTML = statsData.map(s => `
+                <div class="glass-card p-6 rounded-[2rem] border-b-4 ${s.color} fade-in">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">${s.label}</p>
+                    <h3 class="text-xl font-black mt-2">฿${s.val.toLocaleString()}</h3>
+                </div>
+            `).join('');
+        }
+
+        // --- 3. LOGIC ---
+        function handleFilter() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            filteredData = rawData.filter(item => {
+                const cat = getCategory(item.PRODUCT_NAM).label;
+                return (selectedMonth === "ทั้งหมด" || item.BUDGET_MONT === selectedMonth) &&
+                       (selectedCategory === "ทั้งหมด" || cat.includes(selectedCategory)) &&
+                       item.PRODUCT_NAM.toLowerCase().includes(search);
+            });
+            currentPage = 1; updateUI();
+        }
+
+        function updateUI() {
+            renderTable(); renderChart();
+            const total = Math.ceil(filteredData.length / rowsPerPage) || 1;
+            document.getElementById('page-info').innerText = `${filteredData.length} รายการ • หน้า ${currentPage}/${total}`;
+        }
+
+        function renderTable() {
+            const start = (currentPage - 1) * rowsPerPage;
+            const data = filteredData.slice(start, start + rowsPerPage);
+            document.getElementById('table-body').innerHTML = data.map(i => `
+                <tr class="hover:bg-white/40 dark:hover:bg-white/5 transition">
+                    <td class="px-8 py-5 font-bold text-indigo-500">${i.BUDGET_MONT}</td>
+                    <td class="px-8 py-5"><span class="px-3 py-1 rounded-lg text-[9px] font-black ${getCategory(i.PRODUCT_NAM).color}">${getCategory(i.PRODUCT_NAM).label}</span></td>
+                    <td class="px-8 py-5 text-slate-500 dark:text-slate-400 font-medium">${i.PRODUCT_NAM}</td>
+                    <td class="px-8 py-5 text-right font-black tracking-tight">฿${parseFloat(i.TAX_NETTAX_AMT || 0).toLocaleString()}</td>
+                </tr>
+            `).join('');
+        }
+
+        function changePage(s) {
+            if (currentPage + s >= 1 && currentPage + s <= Math.ceil(filteredData.length / rowsPerPage)) {
+                currentPage += s; updateUI();
+            }
+        }
+
+        // --- 4. CHART ENGINE ---
+        function renderChart() {
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            const dataMap = {};
+            filteredData.forEach(i => dataMap[i.BUDGET_MONT] = (dataMap[i.BUDGET_MONT] || 0) + parseFloat(i.TAX_NETTAX_AMT || 0));
+            const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+            gradient.addColorStop(0, 'rgba(99, 102, 241, 0.4)');
+            gradient.addColorStop(1, 'rgba(99, 102, 241, 0)');
+
+            if (myChart) myChart.destroy();
+            myChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: Object.keys(dataMap),
+                    datasets: [{
+                        data: Object.values(dataMap),
+                        borderColor: '#6366f1', borderWidth: 4, fill: true, backgroundColor: gradient, tension: 0.4,
+                        pointBackgroundColor: '#6366f1', pointBorderColor: '#fff', pointBorderWidth: 3, pointRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+                    scales: { y: { display: false }, x: { grid: { display: false }, ticks: { font: { size: 10, weight: '700' }, color: '#94a3b8' } } }
+                }
+            });
+        }
+
+        // --- 5. API SYSTEM ---
+        async function reconnectAPI() {
+            const icon = document.getElementById('refresh-icon');
+            icon.classList.add('animate-spin');
+            await init();
+            icon.classList.remove('animate-spin');
+        }
+
+        async function init() {
+            const dot = document.getElementById('status-dot'), txt = document.getElementById('status-text'), reason = document.getElementById('status-reason');
+            // ใช้ AllOrigins Proxy เพื่อข้าม CORS Policy
+            const PROXY = "https://api.allorigins.win/raw?url=";
+            const API_URL = "https://catalog.excise.go.th/api/3/action/datastore_search?limit=20&resource_id=2cccee4b-0cb6-486c-8362-b98e83460859";
+
+            try {
+                const res = await fetch(PROXY + encodeURIComponent(API_URL));
+                if (!res.ok) throw new Error('SERVER_ERR');
+                const d = await res.json();
+                if(d.success) {
+                    rawData = d.result.records;
+                    dot.className = "h-2 w-2 rounded-full bg-green-500";
+                    txt.innerText = "เชื่อมต่อสำเร็จ";
+                    txt.className = "text-[10px] tracking-widest text-green-500 font-bold uppercase";
+                    reason.innerText = "สาเหตุ: เชื่อมต่อผ่าน Proxy (Live Data) เรียบร้อย";
+                } else throw new Error('API_ERR');
+            } catch(e) {
+                dot.className = "h-2 w-2 rounded-full bg-red-500";
+                txt.innerText = "ใช้ข้อมูลสำรอง";
+                txt.className = "text-[10px] tracking-widest text-red-500 font-bold uppercase";
+                reason.innerText = (navigator.onLine === false) ? "สาเหตุ: ไม่พบสัญญาณอินเทอร์เน็ต" : "สาเหตุ: ติดปัญหา CORS หรือเซิร์ฟเวอร์ต้นทางไม่ตอบสนอง";
+                rawData = [...fallbackData];
+            }
+            renderFilters(); renderStats(); handleFilter();
+        }
+
+        function toggleDarkMode() { document.documentElement.classList.toggle('dark'); setTimeout(renderChart, 200); }
+        function exportCSV() {
+            let csv = "Month,Product,Amount\n";
+            filteredData.forEach(i => csv += `${i.BUDGET_MONT},${i.PRODUCT_NAM},${i.TAX_NETTAX_AMT}\n`);
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = 'battery_tax_report.csv'; a.click();
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
